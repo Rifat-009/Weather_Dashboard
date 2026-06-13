@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aura Weather Dashboard Pro</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-deep: #050508;
+            --glass-bg: rgba(255, 255, 255, 0.03);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --glass-highlight: rgba(255, 255, 255, 0.15);
+            --text-primary: #ffffff;
+            --text-secondary: rgba(255, 255, 255, 0.6);
+            --accent-cyan: #00f0ff;
+            --accent-purple: #7000ff;
+            --aqi-1: #00e400; --aqi-2: #ffff00; --aqi-3: #ff7e00; --aqi-4: #ff0000; --aqi-5: #8f3f97;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg-deep);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .aurora-bg {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; overflow: hidden;
+        }
+        .aurora-blob {
+            position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.4;
+            animation: float 20s infinite ease-in-out;
+        }
+        .blob-1 { width: 600px; height: 600px; background: var(--accent-purple); top: -10%; left: -10%; }
+        .blob-2 { width: 500px; height: 500px; background: var(--accent-cyan); bottom: -10%; right: -10%; animation-delay: -5s; }
+        .blob-3 { width: 400px; height: 400px; background: #ff006e; top: 40%; left: 40%; animation-delay: -10s; opacity: 0.2; }
+
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(30px, -50px) scale(1.1); }
+            66% { transform: translate(-20px, 20px) scale(0.9); }
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 1.5rem; animation: fadeIn 0.8s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem; }
+        .logo {
+            font-family: 'Outfit', sans-serif; font-size: 1.8rem; font-weight: 800;
+            background: linear-gradient(135deg, var(--text-primary) 0%, var(--accent-cyan) 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;
+        }
+        .header-controls { display: flex; gap: 0.8rem; }
+        .control-btn {
+            background: var(--glass-bg); border: 1px solid var(--glass-border); color: var(--text-primary);
+            padding: 0.6rem 1.2rem; border-radius: 12px; cursor: pointer; font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 600; transition: all 0.3s ease; backdrop-filter: blur(10px);
+        }
+        .control-btn:hover { border-color: var(--accent-cyan); background: rgba(0, 240, 255, 0.1); }
+
+        .search-container { position: relative; width: 100%; max-width: 500px; margin: 0 auto 2rem; }
+        .search-input {
+            width: 100%; padding: 1rem 1.5rem; padding-left: 3rem; background: var(--glass-bg);
+            border: 1px solid var(--glass-border); border-radius: 16px; color: var(--text-primary);
+            font-family: 'Plus Jakarta Sans', sans-serif; font-size: 1rem; backdrop-filter: blur(20px);
+            transition: all 0.3s ease;
+        }
+        .search-input:focus { outline: none; border-color: var(--accent-cyan); box-shadow: 0 0 20px rgba(0, 240, 255, 0.15); }
+        .search-icon { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary); pointer-events: none; }
+
+        .search-results {
+            position: absolute; top: 110%; left: 0; right: 0; background: rgba(10, 10, 15, 0.95);
+            border: 1px solid var(--glass-border); border-radius: 12px; backdrop-filter: blur(20px);
+            max-height: 350px; overflow-y: auto; z-index: 100; display: none;
+        }
+        .search-results.active { display: block; }
+        .dropdown-section-title {
+            padding: 0.6rem 1.5rem; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em;
+            color: var(--text-secondary); background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--glass-border);
+        }
+        .search-result-item {
+            padding: 0.8rem 1.5rem; cursor: pointer; transition: background 0.2s; border-bottom: 1px solid var(--glass-border);
+        }
+        .search-result-item:last-child { border-bottom: none; }
+        .search-result-item:hover { background: var(--glass-bg); }
+
+        .dashboard-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 1.5rem; }
+        .glass-card {
+            background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 24px;
+            padding: 1.5rem; backdrop-filter: blur(20px); transition: transform 0.3s ease, border-color 0.3s ease;
+        }
+        .glass-card:hover { border-color: var(--glass-highlight); transform: translateY(-2px); }
+        .full-width { grid-column: 1 / -1; }
+        .col-8 { grid-column: span 8; }
+        .col-4 { grid-column: span 4; }
+        @media (max-width: 900px) { .col-8, .col-4 { grid-column: 1 / -1; } }
+
+        /* Alerts */
+        .alerts-container { display: flex; gap: 1rem; overflow-x: auto; padding-bottom: 0.5rem; scrollbar-width: none; }
+        .alerts-container::-webkit-scrollbar { display: none; }
+        .alert-badge {
+            flex: 0 0 auto; padding: 0.8rem 1.2rem; border-radius: 12px; display: flex; align-items: center; gap: 0.8rem;
+            font-size: 0.9rem; font-weight: 600; border: 1px solid rgba(255,255,255,0.1);
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,0.1); } 50% { box-shadow: 0 0 0 8px rgba(255,255,255,0); } }
+
+        /* Current Weather */
+        .current-weather { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2rem; }
+        .location-info h1 { font-family: 'Outfit', sans-serif; font-size: 2.5rem; font-weight: 600; margin-bottom: 0.3rem; }
+        .location-info .date { color: var(--text-secondary); font-size: 1rem; }
+        .temp-display { text-align: right; }
+        .temp-display .temperature {
+            font-family: 'Outfit', sans-serif; font-size: 5rem; font-weight: 800; line-height: 1;
+            background: linear-gradient(135deg, var(--text-primary) 0%, var(--accent-cyan) 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .temp-display .condition { font-size: 1.2rem; color: var(--text-secondary); margin-top: 0.5rem; text-transform: capitalize; }
+        .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-top: 1.5rem; }
+        .stat-item { background: rgba(255, 255, 255, 0.02); border-radius: 16px; padding: 1rem; text-align: center; }
+        .stat-item .label { color: var(--text-secondary); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.3rem; }
+        .stat-item .value { font-family: 'Outfit', sans-serif; font-size: 1.5rem; font-weight: 600; }
+
+        /* AQI */
+        .aqi-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+        .aqi-value { font-family: 'Outfit', sans-serif; font-size: 3rem; font-weight: 800; }
+        .aqi-level { font-size: 1rem; font-weight: 600; padding: 0.3rem 0.8rem; border-radius: 20px; }
+        .aqi-health { color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1.5rem; line-height: 1.4; }
+        .pollutant-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
+        .pollutant-item { background: rgba(255,255,255,0.02); border-radius: 12px; padding: 0.8rem; text-align: center; }
+        .pollutant-item .p-name { font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 0.3rem; }
+        .pollutant-item .p-val { font-family: 'Outfit', sans-serif; font-size: 1.1rem; font-weight: 600; }
+
+        /* Map */
+        .map-card { padding: 0; overflow: hidden; height: 400px; }
+        #map { width: 100%; height: 100%; z-index: 1; }
+        .current-city-marker {
+            background: var(--accent-cyan); border: 2px solid #fff; border-radius: 50%; width: 20px; height: 20px;
+            display: flex; align-items: center; justify-content: center; font-size: 12px; color: #000; font-weight: bold;
+            box-shadow: 0 0 15px var(--accent-cyan);
+        }
+
+        /* Charts */
+        .chart-tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+        .tab-btn {
+            background: transparent; border: 1px solid var(--glass-border); color: var(--text-secondary);
+            padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; font-size: 0.9rem; transition: all 0.2s;
+        }
+        .tab-btn.active { background: var(--accent-cyan); color: #000; border-color: var(--accent-cyan); font-weight: 600; }
+        .chart-container { height: 250px; position: relative; }
+
+        /* Hourly */
+        .section-title { font-family: 'Outfit', sans-serif; font-size: 1.2rem; font-weight: 600; margin-bottom: 1rem; color: var(--text-secondary); }
+        .hourly-scroll { display: flex; gap: 1rem; overflow-x: auto; padding-bottom: 1rem; scrollbar-width: thin; scrollbar-color: var(--glass-highlight) transparent; }
+        .hourly-scroll::-webkit-scrollbar { height: 6px; }
+        .hourly-scroll::-webkit-scrollbar-thumb { background: var(--glass-highlight); border-radius: 3px; }
+        .hourly-item {
+            flex: 0 0 auto; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--glass-border);
+            border-radius: 16px; padding: 1rem; text-align: center; min-width: 90px; transition: all 0.3s ease;
+        }
+        .hourly-item:hover { background: var(--glass-bg); border-color: var(--accent-cyan); }
+        .hourly-item .time { font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; }
+        .hourly-item .h-temp { font-family: 'Outfit', sans-serif; font-size: 1.3rem; font-weight: 600; }
+
+        /* Daily */
+        .daily-item { display: flex; justify-content: space-between; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--glass-border); }
+        .daily-item:last-child { border-bottom: none; }
+        .daily-item .day { font-weight: 600; width: 80px; }
+        .daily-item .condition { color: var(--text-secondary); flex: 1; text-align: center; text-transform: capitalize; font-size: 0.9rem; }
+        .daily-item .temp-range { display: flex; align-items: center; gap: 0.8rem; width: 140px; justify-content: flex-end; }
+        .daily-item .temp-bar { flex: 1; height: 4px; background: rgba(255, 255, 255, 0.1); border-radius: 2px; position: relative; overflow: hidden; }
+        .daily-item .temp-bar-fill { position: absolute; height: 100%; background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple)); border-radius: 2px; }
+        .daily-item .temp-high, .daily-item .temp-low { font-family: 'Outfit', sans-serif; font-weight: 600; min-width: 35px; text-align: right; font-size: 0.95rem; }
+        .daily-item .temp-low { color: var(--text-secondary); }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(5px); z-index: 1000; display: flex; justify-content: center; align-items: center;
+        }
+        .modal-content {
+            background: #0a0a0f; border: 1px solid var(--glass-border); border-radius: 24px; padding: 2rem;
+            width: 90%; max-width: 500px; max-height: 80vh; overflow-y: auto;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+        .modal-header h2 { font-family: 'Outfit', sans-serif; font-size: 1.5rem; }
+        .close-modal { background: none; border: none; color: var(--text-secondary); font-size: 1.5rem; cursor: pointer; }
+        .fav-item, .hist-item {
+            display: flex; justify-content: space-between; align-items: center; padding: 1rem;
+            background: rgba(255,255,255,0.02); border-radius: 12px; margin-bottom: 0.8rem; cursor: pointer;
+        }
+        .fav-item:hover, .hist-item:hover { background: var(--glass-bg); }
+        .remove-btn { color: #ff4444; background: none; border: none; cursor: pointer; font-size: 1.2rem; }
+
+        .loading { display: flex; justify-content: center; align-items: center; height: 50vh; font-size: 1.2rem; color: var(--text-secondary); }
+        .spinner {
+            width: 40px; height: 40px; border: 3px solid var(--glass-border); border-top-color: var(--accent-cyan);
+            border-radius: 50%; animation: spin 1s linear infinite; margin-right: 1rem;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <div class="aurora-bg">
+        <div class="aurora-blob blob-1"></div>
+        <div class="aurora-blob blob-2"></div>
+        <div class="aurora-blob blob-3"></div>
+    </div>
+
+    <div class="container">
+        <header>
+            <div class="logo">AURA WEATHER</div>
+            <div class="header-controls">
+                <button id="unitToggle" class="control-btn">°C / °F</button>
+                <button id="favoritesToggle" class="control-btn">⭐ Saved</button>
+            </div>
+        </header>
+
+        <div class="search-container">
+            <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input type="text" class="search-input" id="searchInput" placeholder="Search city (e.g., London, Tokyo)..." autocomplete="off">
+            <div class="search-results" id="searchResults"></div>
+        </div>
+
+        <div id="loadingState" class="loading hidden">
+            <div class="spinner"></div><span>Fetching live data...</span>
+        </div>
+
+        <main id="dashboard" class="dashboard-grid hidden">
+            <div class="glass-card full-width" id="alertsContainer" style="padding: 1rem;">
+                <div class="alerts-container" id="alertsList"></div>
+            </div>
+
+            <div class="glass-card col-8 current-weather">
+                <div class="location-info">
+                    <h1 id="cityName">--</h1>
+                    <div class="date" id="currentDate">--</div>
+                    <div class="stats-grid">
+                        <div class="stat-item"><div class="label">Feels Like</div><div class="value" id="feelsLike">--</div></div>
+                        <div class="stat-item"><div class="label">Humidity</div><div class="value" id="humidity">--</div></div>
+                        <div class="stat-item"><div class="label">Wind Speed</div><div class="value" id="windSpeed">--</div></div>
+                        <div class="stat-item"><div class="label">UV Index</div><div class="value" id="uvIndex">--</div></div>
+                    </div>
+                </div>
+                <div class="temp-display">
+                    <div class="temperature" id="currentTemp">--</div>
+                    <div class="condition" id="currentCondition">--</div>
+                </div>
+            </div>
+
+            <div class="glass-card col-4">
+                <div class="aqi-header">
+                    <div>
+                        <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.3rem;">Air Quality Index</div>
+                        <div class="aqi-value" id="aqiValue">--</div>
+                    </div>
+                    <div class="aqi-level" id="aqiLevel">--</div>
+                </div>
+                <div class="aqi-health" id="aqiHealth">--</div>
+                <div class="pollutant-grid" id="pollutantGrid"></div>
+            </div>
+
+            <div class="glass-card col-8">
+                <div class="chart-tabs">
+                    <button class="tab-btn active" data-chart="temp">Temperature</button>
+                    <button class="tab-btn" data-chart="humidity">Humidity</button>
+                    <button class="tab-btn" data-chart="wind">Wind</button>
+                </div>
+                <div class="chart-container"><canvas id="weatherChart"></canvas></div>
+            </div>
+
+            <div class="glass-card col-4 map-card">
+                <div id="map"></div>
+            </div>
+
+            <div class="glass-card full-width">
+                <div class="section-title">24-Hour Forecast</div>
+                <div class="hourly-scroll" id="hourlyContainer"></div>
+            </div>
+
+            <div class="glass-card full-width">
+                <div class="section-title">5-Day Forecast</div>
+                <div id="dailyContainer"></div>
+            </div>
+        </main>
+    </div>
+
+    <div id="favoritesModal" class="modal-overlay hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>⭐ Saved Locations</h2>
+                <button class="close-modal" id="closeModal">&times;</button>
+            </div>
+            <div id="favoritesList"></div>
+        </div>
+    </div>
+
+    <script>
+        const weatherCodes = {
+            0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+            45: 'Fog', 48: 'Depositing rime fog', 51: 'Light drizzle', 53: 'Moderate drizzle', 55: 'Dense drizzle',
+            61: 'Slight rain', 63: 'Moderate rain', 65: 'Heavy rain', 71: 'Slight snow', 73: 'Moderate snow',
+            75: 'Heavy snow', 77: 'Snow grains', 80: 'Slight rain showers', 81: 'Moderate rain showers',
+            82: 'Violent rain showers', 85: 'Slight snow showers', 86: 'Heavy snow showers',
+            95: 'Thunderstorm', 96: 'Thunderstorm with slight hail', 99: 'Thunderstorm with heavy hail'
+        };
+
+        const preloadedCities = [
+            {name: 'New York', lat: 40.7128, lon: -74.0060}, {name: 'London', lat: 51.5074, lon: -0.1278},
+            {name: 'Tokyo', lat: 35.6895, lon: 139.6917}, {name: 'Paris', lat: 48.8566, lon: 2.3522},
+            {name: 'Sydney', lat: -33.8688, lon: 151.2093}, {name: 'Dubai', lat: 25.2048, lon: 55.2708},
+            {name: 'Singapore', lat: 1.3521, lon: 103.8198}, {name: 'Mumbai', lat: 19.0760, lon: 72.8777},
+            {name: 'Berlin', lat: 52.5200, lon: 13.4050}, {name: 'Toronto', lat: 43.6510, lon: -79.3470},
+            {name: 'Rio de Janeiro', lat: -22.9068, lon: -43.1729}, {name: 'Cairo', lat: 30.0444, lon: 31.2357},
+            {name: 'Moscow', lat: 55.7558, lon: 37.6173}, {name: 'Beijing', lat: 39.9042, lon: 116.4074},
+            {name: 'Los Angeles', lat: 34.0522, lon: -118.2437}
+        ];
+
+        const state = {
+            lat: 40.7128, lon: -74.0060, cityName: 'New York', unit: 'C',
+            favorites: JSON.parse(localStorage.getItem('weatherFavorites')) || [{name: 'New York', lat: 40.7128, lon: -74.0060}, {name: 'London', lat: 51.5074, lon: -0.1278}],
+            searchHistory: JSON.parse(localStorage.getItem('weatherHistory')) || [],
+            data: null
+        };
+
+        let map, markers = [], weatherChart = null;
+
+        function getWeatherDescription(code) { return weatherCodes[code] || 'Unknown'; }
+        function formatDate(dateStr) { return new Date(dateStr).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }); }
+        function formatTime(dateStr) { return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', hour12: true }); }
+        function getDayName(dateStr) { return new Date(dateStr).toLocaleDateString('en-US', { weekday: 'short' }); }
+        function convertTemp(celsius) { return state.unit === 'F' ? Math.round((celsius * 9/5) + 32) : Math.round(celsius); }
+        function getUnit() { return state.unit === 'F' ? '°F' : '°C'; }
+        function getSpeed(val) { return state.unit === 'F' ? Math.round(val * 0.621371) + ' mph' : Math.round(val) + ' km/h'; }
+
+        function getAQIInfo(aqi) {
+            if (aqi <= 50) return { level: 1, text: 'Good', color: 'var(--aqi-1)', health: 'Air quality is satisfactory, and air pollution poses little or no risk.' };
+            if (aqi <= 100) return { level: 2, text: 'Moderate', color: 'var(--aqi-2)', health: 'Air quality is acceptable. However, sensitive individuals may experience minor respiratory symptoms.' };
+            if (aqi <= 150) return { level: 3, text: 'Unhealthy for Sensitive', color: 'var(--aqi-3)', health: 'Sensitive groups should reduce prolonged or heavy outdoor exertion.' };
+            if (aqi <= 200) return { level: 4, text: 'Unhealthy', color: 'var(--aqi-4)', health: 'Everyone may begin to experience health effects. Sensitive groups should avoid outdoor exertion.' };
+            return { level: 5, text: 'Very Poor', color: 'var(--aqi-5)', health: 'Health alert: everyone may experience more serious health effects. Avoid outdoor activities.' };
+        }
+
+        function generateAlerts(current) {
+            const alerts = [];
+            if (current.temperature_2m > 35) alerts.push({icon: '🔥', msg: 'High Temperature Warning', color: '#ff4444'});
+            if (current.temperature_2m < 0) alerts.push({icon: '🥶', msg: 'Freezing Temperature Alert', color: '#00f0ff'});
+            if ([95,96,99].includes(current.weather_code)) alerts.push({icon: '⛈️', msg: 'Thunderstorm Warning', color: '#ffaa00'});
+            if ([63,65,81,82].includes(current.weather_code)) alerts.push({icon: '🌧️', msg: 'Heavy Rain Alert', color: '#0088ff'});
+            if (current.wind_speed_10m > 36) alerts.push({icon: '💨', msg: 'High Wind Warning (>10 m/s)', color: '#a0a0a0'});
+            if (current.relative_humidity_2m > 80) alerts.push({icon: '💧', msg: 'High Humidity Alert (>80%)', color: '#0088ff'});
+            if (current.uv_index > 8) alerts.push({icon: '☀️', msg: 'Very High UV Index', color: '#ff00ff'});
+            return alerts;
+        }
+
+        async function fetchWeather(lat, lon, cityName, saveHistory = true) {
+            document.getElementById('loadingState').classList.remove('hidden');
+            document.getElementById('dashboard').classList.add('hidden');
+            state.lat = lat; state.lon = lon; state.cityName = cityName;
+
+            if (saveHistory) {
+                state.searchHistory = state.searchHistory.filter(h => h.name !== cityName);
+                state.searchHistory.unshift({name: cityName, lat, lon});
+                if (state.searchHistory.length > 5) state.searchHistory.pop();
+                localStorage.setItem('weatherHistory', JSON.stringify(state.searchHistory));
+            }
+
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,uv_index,us_aqi,pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto`;
+                const response = await fetch(url);
+                state.data = await response.json();
+                updateDashboard();
+            } catch (error) {
+                console.error('Error fetching weather:', error);
+                alert('Failed to fetch weather data. Please try again.');
+            } finally {
+                document.getElementById('loadingState').classList.add('hidden');
+                document.getElementById('dashboard').classList.remove('hidden');
+            }
+        }
+
+        function updateDashboard() {
+            const data = state.data;
+            const current = data.current;
+            const daily = data.daily;
+            const hourly = data.hourly;
+
+            document.getElementById('cityName').textContent = state.cityName;
+            document.getElementById('currentDate').textContent = formatDate(new Date());
+            document.getElementById('currentTemp').textContent = `${convertTemp(current.temperature_2m)}${getUnit()}`;
+            document.getElementById('currentCondition').textContent = getWeatherDescription(current.weather_code);
+            document.getElementById('feelsLike').textContent = `${convertTemp(current.apparent_temperature)}${getUnit()}`;
+            document.getElementById('humidity').textContent = `${current.relative_humidity_2m}%`;
+            document.getElementById('windSpeed').textContent = getSpeed(current.wind_speed_10m);
+            document.getElementById('uvIndex').textContent = current.uv_index;
+
+            // Alerts
+            const alerts = generateAlerts(current);
+            const alertsList = document.getElementById('alertsList');
+            alertsList.innerHTML = alerts.length ? alerts.map(a => 
+                `<div class="alert-badge" style="background: ${a.color}20; border-color: ${a.color}; color: ${a.color}">
+                    <span>${a.icon}</span><span>${a.msg}</span>
+                </div>`
+            ).join('') : '<div style="color: var(--text-secondary); padding: 0.5rem;">No active weather alerts.</div>';
+
+            // AQI
+            const aqiInfo = getAQIInfo(current.us_aqi);
+            document.getElementById('aqiValue').textContent = current.us_aqi;
+            document.getElementById('aqiValue').style.color = aqiInfo.color;
+            const levelEl = document.getElementById('aqiLevel');
+            levelEl.textContent = aqiInfo.text;
+            levelEl.style.background = aqiInfo.color + '30';
+            levelEl.style.color = aqiInfo.color;
+            levelEl.style.border = `1px solid ${aqiInfo.color}`;
+            document.getElementById('aqiHealth').textContent = aqiInfo.health;
+
+            const pollutants = [
+                {name: 'PM2.5', val: current.pm2_5, unit: 'μg/m³'},
+                {name: 'PM10', val: current.pm10, unit: 'μg/m³'},
+                {name: 'O₃', val: current.ozone, unit: 'μg/m³'},
+                {name: 'NO₂', val: current.nitrogen_dioxide, unit: 'μg/m³'},
+                {name: 'SO₂', val: current.sulphur_dioxide, unit: 'μg/m³'},
+                {name: 'CO', val: current.carbon_monoxide, unit: 'μg/m³'}
+            ];
+            document.getElementById('pollutantGrid').innerHTML = pollutants.map(p => 
+                `<div class="pollutant-item"><div class="p-name">${p.name}</div><div class="p-val">${p.val} <small style="font-size:0.7em; color:var(--text-secondary)">${p.unit}</small></div></div>`
+            ).join('');
+
+            // Hourly
+            const hourlyContainer = document.getElementById('hourlyContainer');
+            hourlyContainer.innerHTML = '';
+            const currentHour = new Date().getHours();
+            for (let i = currentHour; i < currentHour + 24; i++) {
+                if (hourly.time[i]) {
+                    const div = document.createElement('div');
+                    div.className = 'hourly-item';
+                    div.innerHTML = `<div class="time">${formatTime(hourly.time[i])}</div><div class="h-temp">${convertTemp(hourly.temperature_2m[i])}°</div>`;
+                    hourlyContainer.appendChild(div);
+                }
+            }
+
+            // Daily
+            const dailyContainer = document.getElementById('dailyContainer');
+            dailyContainer.innerHTML = '';
+            const globalMin = Math.min(...daily.temperature_2m_min.slice(0, 5));
+            const globalMax = Math.max(...daily.temperature_2m_max.slice(0, 5));
+            const tempRange = globalMax - globalMin || 1;
+
+            for (let i = 0; i < 5; i++) {
+                if (daily.time[i]) {
+                    const div = document.createElement('div');
+                    div.className = 'daily-item';
+                    const low = daily.temperature_2m_min[i], high = daily.temperature_2m_max[i];
+                    const leftPercent = ((low - globalMin) / tempRange) * 100;
+                    const widthPercent = ((high - low) / tempRange) * 100;
+                    div.innerHTML = `
+                        <div class="day">${i === 0 ? 'Today' : getDayName(daily.time[i])}</div>
+                        <div class="condition">${getWeatherDescription(daily.weather_code[i])}</div>
+                        <div class="temp-range">
+                            <span class="temp-low">${convertTemp(low)}°</span>
+                            <div class="temp-bar"><div class="temp-bar-fill" style="left: ${leftPercent}%; width: ${widthPercent}%"></div></div>
+                            <span class="temp-high">${convertTemp(high)}°</span>
+                        </div>`;
+                    dailyContainer.appendChild(div);
+                }
+            }
+
+            renderChart('temp');
+            updateMap();
+        }
+
+        function renderChart(type) {
+            const ctx = document.getElementById('weatherChart').getContext('2d');
+            if (weatherChart) weatherChart.destroy();
+            
+            const hourly = state.data.hourly;
+            const currentHour = new Date().getHours();
+            const labels = [], dataPoints = [];
+            
+            for (let i = currentHour; i < currentHour + 24; i++) {
+                if (hourly.time[i]) {
+                    labels.push(formatTime(hourly.time[i]));
+                    if (type === 'temp') dataPoints.push(convertTemp(hourly.temperature_2m[i]));
+                    else if (type === 'humidity') dataPoints.push(hourly.relative_humidity_2m[i]);
+                    else if (type === 'wind') dataPoints.push(hourly.wind_speed_10m[i]);
+                }
+            }
+            
+            const colors = { temp: '#00f0ff', humidity: '#0088ff', wind: '#a0a0a0' };
+            const units = { temp: getUnit(), humidity: '%', wind: state.unit === 'F' ? 'mph' : 'km/h' };
+            
+            weatherChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: `${type.charAt(0).toUpperCase() + type.slice(1)} (${units[type]})`,
+                        data: dataPoints,
+                        borderColor: colors[type],
+                        backgroundColor: colors[type] + '20',
+                        fill: true, tension: 0.4, pointRadius: 3, pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: 'rgba(255,255,255,0.8)' } } },
+                    scales: {
+                        x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: 'rgba(255,255,255,0.6)', maxTicksLimit: 8 } },
+                        y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: 'rgba(255,255,255,0.6)' } }
+                    }
+                }
+            });
+        }
+
+        function updateMap() {
+            if (!map) {
+                map = L.map('map').setView([state.lat, state.lon], 10);
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                    attribution: '&copy; OpenStreetMap &copy; CARTO', subdomains: 'abcd', maxZoom: 19
+                }).addTo(map);
+            } else {
+                map.setView([state.lat, state.lon], 10);
+            }
+            markers.forEach(m => map.removeLayer(m));
+            markers = [];
+            
+            preloadedCities.forEach(city => {
+                const marker = L.marker([city.lat, city.lon]).addTo(map);
+                marker.bindPopup(`<b>${city.name}</b><br>Click to view weather`);
+                marker.on('click', () => {
+                    fetchWeather(city.lat, city.lon, city.name);
+                    document.getElementById('searchInput').value = city.name;
+                });
+                markers.push(marker);
+            });
+            
+            const currentMarker = L.marker([state.lat, state.lon], {
+                icon: L.divIcon({className: 'current-city-marker', html: '★', iconSize: [30, 30]})
+            }).addTo(map).bindPopup(`<b>${state.cityName}</b> (Current)`).openPopup();
+            markers.push(currentMarker);
+        }
+
+        // Search & UI Logic
+        const searchInput = document.getElementById('searchInput');
+        const searchResults = document.getElementById('searchResults');
+        let searchTimeout;
+
+        function renderSearchDropdown(apiResults = []) {
+            let html = '';
+            if (state.favorites.length > 0) {
+                html += `<div class="dropdown-section-title">⭐ Favorites</div>`;
+                state.favorites.forEach(fav => {
+                    html += `<div class="search-result-item" data-name="${fav.name}" data-lat="${fav.lat}" data-lon="${fav.lon}">⭐ ${fav.name}</div>`;
+                });
+            }
+            if (state.searchHistory.length > 0) {
+                html += `<div class="dropdown-section-title">🕒 Recent Searches</div>`;
+                state.searchHistory.forEach(hist => {
+                    html += `<div class="search-result-item" data-name="${hist.name}" data-lat="${hist.lat}" data-lon="${hist.lon}">🕒 ${hist.name}</div>`;
+                });
+            }
+            if (apiResults.length > 0) {
+                html += `<div class="dropdown-section-title">🔍 Search Results</div>`;
+                apiResults.forEach(res => {
+                    html += `<div class="search-result-item" data-name="${res.name}" data-lat="${res.latitude}" data-lon="${res.longitude}">${res.name}, ${res.country || ''}</div>`;
+                });
+            }
+            searchResults.innerHTML = html;
+            searchResults.classList.add('active');
+
+            searchResults.querySelectorAll('.search-result-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    const name = item.dataset.name;
+                    const lat = parseFloat(item.dataset.lat);
+                    const lon = parseFloat(item.dataset.lon);
+                    searchInput.value = name;
+                    searchResults.classList.remove('active');
+                    fetchWeather(lat, lon, name);
+                });
+            });
+        }
+
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            const query = e.target.value.trim();
+            if (query.length < 2) {
+                if (state.favorites.length > 0 || state.searchHistory.length > 0) renderSearchDropdown();
+                else searchResults.classList.remove('active');
+                return;
+            }
+            searchTimeout = setTimeout(async () => {
+                try {
+                    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=en&format=json`;
+                    const response = await fetch(url);
+                    const data = await response.json();
+                    renderSearchDropdown(data.results || []);
+                } catch (error) { console.error('Search error:', error); }
+            }, 300);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.search-container')) searchResults.classList.remove('active');
+        });
+
+        document.getElementById('unitToggle').addEventListener('click', () => {
+            state.unit = state.unit === 'C' ? 'F' : 'C';
+            document.getElementById('unitToggle').textContent = `°${state.unit}`;
+            if (state.data) updateDashboard();
+        });
+
+        const modal = document.getElementById('favoritesModal');
+        document.getElementById('favoritesToggle').addEventListener('click', () => {
+            const list = document.getElementById('favoritesList');
+            list.innerHTML = state.favorites.map((fav, idx) => `
+                <div class="fav-item" onclick="fetchWeather(${fav.lat}, ${fav.lon}, '${fav.name}'); document.getElementById('favoritesModal').classList.add('hidden');">
+                    <span>${fav.name}</span>
+                    <button class="remove-btn" onclick="event.stopPropagation(); removeFavorite(${idx})">&times;</button>
+                </div>
+            `).join('') || '<div style="color: var(--text-secondary); text-align: center; padding: 2rem;">No saved locations yet.</div>';
+            modal.classList.remove('hidden');
+        });
+
+        document.getElementById('closeModal').addEventListener('click', () => modal.classList.add('hidden'));
+        modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+
+        window.removeFavorite = (idx) => {
+            state.favorites.splice(idx, 1);
+            localStorage.setItem('weatherFavorites', JSON.stringify(state.favorites));
+            document.getElementById('favoritesToggle').click(); // Refresh modal
+        };
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                renderChart(btn.dataset.chart);
+            });
+        });
+
+        // Initial load
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('unitToggle').textContent = `°${state.unit}`;
+            fetchWeather(state.lat, state.lon, state.cityName, false);
+        });
+    </script>
+</body>
+</html>
